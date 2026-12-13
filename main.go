@@ -1,222 +1,188 @@
-
 package main
 
 import (
-	"bufio"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
-	"strconv"
 	"strings"
 
+	"github.com/artemchava5-del/f1-laps-analyzer/analyzer"
 	"github.com/compilyator/VNTU_GoLang/labs/Lab2Data/f1laps"
 )
 
 const (
-	minCount = 5
-	maxCount = 100
-	minLap   = 60000
-	maxLap   = 180000
+	appName    = "f1-laps-analyzer"
+	appVersion = "0.3.0"
 )
 
 func main() {
-	fmt.Println("=== Варіант 17. Час кола у Формулі-1 ===")
-	fmt.Println("Показник: час кола | Одиниця вимірювання: мс | Діапазон: 60000-180000 мс")
-	fmt.Println("Категорії: дуже швидке (<= 79999), швидке (80000-99999), середнє (100000-129999), повільне (>= 130000)")
-	fmt.Println()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
-	scanner := bufio.NewScanner(os.Stdin)
-
-	// Введення кількості: цикл повторює запит, доки значення не коректне
-	count := 0
-	for {
-		fmt.Printf("Введіть кількість спостережень (%d-%d): ", minCount, maxCount)
-		if !scanner.Scan() {
-			fmt.Println("Введення завершено")
-			return
-		}
-		text := strings.TrimSpace(scanner.Text())
-		n, err := strconv.Atoi(text)
-		if err != nil {
-			fmt.Println("Помилка: введіть ціле число")
-			continue
-		}
-		if n < minCount || n > maxCount {
-			fmt.Printf("Помилка: кількість має бути від %d до %d\n", minCount, maxCount)
-			continue
-		}
-		count = n
-		break
+// run обирає підкоманду CLI та повертає код завершення (0, 1 або 2).
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "Помилка: не вказано підкоманду. Використайте 'help' для перегляду довідки.")
+		printUsage(stderr)
+		return 2
 	}
 
-	// Введення пілота: рядок може містити кілька слів
-	driver := ""
-	for {
-		fmt.Print("Введіть ім'я або ідентифікатор пілота (наприклад, hamilton): ")
-		if !scanner.Scan() {
-			fmt.Println("Введення завершено")
-			return
+	switch args[0] {
+	case "help", "-h", "--help":
+		if len(args) > 1 {
+			fmt.Fprintln(stderr, "Помилка: підкоманда 'help' не приймає додаткових аргументів.")
+			return 2
 		}
-		text := strings.TrimSpace(scanner.Text())
-		if text == "" {
-			fmt.Println("Помилка: параметр пілота не може бути порожнім")
-			continue
+		printUsage(stdout)
+		return 0
+
+	case "version":
+		if len(args) > 1 {
+			fmt.Fprintln(stderr, "Помилка: підкоманда 'version' не приймає додаткових аргументів.")
+			return 2
 		}
-		driver = text
-		break
+		fmt.Fprintf(stdout, "%s версія %s (Варіант 17: Час кола у Формулі-1)\n", appName, appVersion)
+		return 0
+
+	case "analyze":
+		return runAnalyze(args[1:], stdout, stderr)
+
+	default:
+		fmt.Fprintf(stderr, "Помилка: невідома підкоманда %q.\n", args[0])
+		printUsage(stderr)
+		return 2
+	}
+}
+
+// runAnalyze розбирає прапорці, валідує вхідні дані, викликає генератор і друкує звіт.
+func runAnalyze(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		printAnalyzeUsage(stderr)
 	}
 
-	// Генерація даних і перевірка помилки до будь-яких обчислень
-	values, err := f1laps.Generate(count, driver)
+	count := fs.Int("count", 0, "кількість кіл для аналізу (обов'язково, від 5 до 100)")
+	subject := fs.String("subject", "", "ім'я або ідентифікатор пілота (обов'язково, 1..100 символів)")
+	seed := fs.Int64("seed", 0, "початкове значення генератора для відтворюваності (необов'язково)")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "Помилка: несподівані зайві аргументи: %v\n", fs.Args())
+		return 2
+	}
+
+	// Фіксуємо, які саме прапорці були передані користувачем (зокрема --seed 0).
+	provided := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		provided[f.Name] = true
+	})
+
+	if !provided["count"] {
+		fmt.Fprintln(stderr, "Помилка: обов'язковий прапорець --count не вказано.")
+		return 2
+	}
+	if *count < analyzer.MinCount || *count > analyzer.MaxCount {
+		fmt.Fprintf(stderr, "Помилка: --count має бути в межах від %d до %d, отримано %d.\n",
+			analyzer.MinCount, analyzer.MaxCount, *count)
+		return 2
+	}
+
+	if !provided["subject"] {
+		fmt.Fprintln(stderr, "Помилка: обов'язковий прапорець --subject не вказано.")
+		return 2
+	}
+	cleanSubject := strings.TrimSpace(*subject)
+	if cleanSubject == "" {
+		fmt.Fprintln(stderr, "Помилка: значення --subject не може бути порожнім.")
+		return 2
+	}
+	if len([]rune(cleanSubject)) > analyzer.MaxDriverLen {
+		fmt.Fprintf(stderr, "Помилка: довжина --subject перевищує %d символів.\n", analyzer.MaxDriverLen)
+		return 2
+	}
+
+	// Викликаємо звичайний генератор або генератор із фіксованим seed.
+	var (
+		values []int
+		err    error
+	)
+	if provided["seed"] {
+		values, err = f1laps.GenerateWithSeed(*count, cleanSubject, *seed)
+	} else {
+		values, err = f1laps.Generate(*count, cleanSubject)
+	}
 	if err != nil {
-		fmt.Println("Помилка генератора:", err)
-		return
+		fmt.Fprintf(stderr, "Помилка генератора даних: %v\n", err)
+		return 1
 	}
 
-	// Перевірка кількості й діапазону кожного значення
-	if len(values) != count {
-		fmt.Printf("Помилка: очікувалося %d значень, отримано %d\n", count, len(values))
-		return
-	}
-	for i, v := range values {
-		if v < minLap || v > maxLap {
-			fmt.Printf("Помилка: значення [%d] = %d виходить за межі [%d..%d] мс\n", i, v, minLap, maxLap)
-			return
-		}
+	series, err := analyzer.NewLapSeries(cleanSubject, values)
+	if err != nil {
+		fmt.Fprintf(stderr, "Помилка валідації даних: %v\n", err)
+		return 1
 	}
 
-	fmt.Printf("\nПілот: %s\n", driver)
-	fmt.Printf("Отриманий зріз (%d значень, мс): %v\n", len(values), values)
+	report := series.Analyze()
+	printReport(stdout, series, report, provided["seed"], *seed)
+	return 0
+}
 
-	// Статистика й категорії за один прохід
-	sum := 0
-	minVal := values[0]
-	maxVal := values[0]
-
-	categoryCounts := make(map[string]int)
-	categoryOrder := []string{"дуже швидке", "швидке", "середнє", "повільне"}
-
-	for _, v := range values {
-		sum += v
-		if v < minVal {
-			minVal = v
-		}
-		if v > maxVal {
-			maxVal = v
-		}
-
-		var cat string
-		switch {
-		case v <= 79999:
-			cat = "дуже швидке"
-		case v <= 99999:
-			cat = "швидке"
-		case v <= 129999:
-			cat = "середнє"
-		default:
-			cat = "повільне"
-		}
-		categoryCounts[cat]++
-	}
-
-	avg := float64(sum) / float64(len(values))
-
-	fmt.Println("\n--- Статистика ---")
-	fmt.Printf("Кількість кіл: %d\n", len(values))
-	fmt.Printf("Сумарний час: %d мс\n", sum)
-	fmt.Printf("Найшвидше коло (мінімум): %d мс\n", minVal)
-	fmt.Printf("Найповільніше коло (максимум): %d мс\n", maxVal)
-	fmt.Printf("Середній час кола: %.2f мс\n", avg)
-
-	// Вивід категорій у порядку умови, а не в порядку обходу map
-	fmt.Println("\n--- Розподіл за категоріями ---")
-	categoryTotal := 0
-	for _, cat := range categoryOrder {
-		fmt.Printf("%-14s : %d\n", cat, categoryCounts[cat])
-		categoryTotal += categoryCounts[cat]
-	}
-	if categoryTotal == len(values) {
-		fmt.Println("Перевірка: сума частот дорівнює кількості значень")
+func printReport(w io.Writer, series analyzer.LapSeries, report analyzer.LapReport, hasSeed bool, seed int64) {
+	fmt.Fprintln(w, "=== Варіант 17. Час кола у Формулі-1 ===")
+	fmt.Fprintf(w, "Пілот: %s\n", report.Driver)
+	if hasSeed {
+		fmt.Fprintf(w, "Режим генерації: фіксований seed (%d)\n", seed)
 	} else {
-		fmt.Printf("УВАГА: сума частот %d не дорівнює кількості значень %d\n", categoryTotal, len(values))
+		fmt.Fprintln(w, "Режим генерації: стандартний")
+	}
+	fmt.Fprintf(w, "Отриманий зріз (%d значень, мс): %v\n", report.Count, series.Laps())
+
+	fmt.Fprintln(w, "\n--- Статистика ---")
+	fmt.Fprintf(w, "Кількість кіл: %d\n", report.Count)
+	fmt.Fprintf(w, "Сумарний час: %d мс\n", report.Sum)
+	fmt.Fprintf(w, "Найшвидше коло (мінімум): %d мс\n", report.Min)
+	fmt.Fprintf(w, "Найповільніше коло (максимум): %d мс\n", report.Max)
+	fmt.Fprintf(w, "Середній час кола: %.2f мс\n", report.Average)
+
+	fmt.Fprintln(w, "\n--- Розподіл за категоріями ---")
+	for _, item := range report.Categories {
+		fmt.Fprintf(w, "%-14s : %d\n", item.Category, item.Count)
 	}
 
-	// Спосіб 1: вкладені цикли, O(n^2)
-	var dupVals1 []int
-	var dupCnts1 []int
-	for i := 0; i < len(values); i++ {
-		// чи це значення вже траплялося раніше (тоді його вже пораховано)
-		alreadyChecked := false
-		for k := 0; k < i; k++ {
-			if values[k] == values[i] {
-				alreadyChecked = true
-				break
-			}
-		}
-		if alreadyChecked {
-			continue
-		}
-
-		occurrences := 1
-		for j := i + 1; j < len(values); j++ {
-			if values[j] == values[i] {
-				occurrences++
-			}
-		}
-		if occurrences > 1 {
-			dupVals1 = append(dupVals1, values[i])
-			dupCnts1 = append(dupCnts1, occurrences)
-		}
-	}
-
-	fmt.Println("\n--- Пошук повторів (Спосіб 1: вкладені цикли O(n^2)) ---")
-	if len(dupVals1) == 0 {
-		fmt.Println("Повторюваних значень не знайдено.")
+	fmt.Fprintln(w, "\n--- Повторювані значення ---")
+	if len(report.Duplicates) == 0 {
+		fmt.Fprintln(w, "Повторюваних значень не знайдено.")
 	} else {
-		for i := range dupVals1 {
-			fmt.Printf("%d мс - %d раз(ів)\n", dupVals1[i], dupCnts1[i])
+		for _, dup := range report.Duplicates {
+			fmt.Fprintf(w, "%d мс - %d раз(ів)\n", dup.LapTime, dup.Count)
 		}
 	}
+}
 
-	// Спосіб 2: частотний map, O(n)
-	freq := make(map[int]int)
-	for _, v := range values {
-		freq[v]++
-	}
+func printUsage(w io.Writer) {
+	fmt.Fprintf(w, "Використання: %s <підкоманда> [прапорці]\n\n", appName)
+	fmt.Fprintln(w, "Варіант 17: Час кола у Формулі-1 (діапазон 60000-180000 мс)")
+	fmt.Fprintln(w, "\nДоступні підкоманди:")
+	fmt.Fprintln(w, "  analyze   Згенерувати та проаналізувати час кіл пілота")
+	fmt.Fprintln(w, "  help      Показати цю довідку")
+	fmt.Fprintln(w, "  version   Показати версію програми")
+	fmt.Fprintln(w, "\nПриклад:")
+	fmt.Fprintf(w, "  %s analyze --count 20 --subject \"Lewis Hamilton\" --seed 42\n", appName)
+}
 
-	var dupVals2 []int
-	var dupCnts2 []int
-	seen := make(map[int]bool)
-	for _, v := range values {
-		if freq[v] > 1 && !seen[v] {
-			dupVals2 = append(dupVals2, v)
-			dupCnts2 = append(dupCnts2, freq[v])
-			seen[v] = true
-		}
-	}
-
-	fmt.Println("\n--- Пошук повторів (Спосіб 2: частотний словник map O(n)) ---")
-	if len(dupVals2) == 0 {
-		fmt.Println("Повторюваних значень не знайдено.")
-	} else {
-		for i := range dupVals2 {
-			fmt.Printf("%d мс - %d раз(ів)\n", dupVals2[i], dupCnts2[i])
-		}
-	}
-
-	// Порівняння результатів двох способів
-	same := len(dupVals1) == len(dupVals2)
-	if same {
-		for i := range dupVals1 {
-			if dupVals1[i] != dupVals2[i] || dupCnts1[i] != dupCnts2[i] {
-				same = false
-				break
-			}
-		}
-	}
-	fmt.Println()
-	if same {
-		fmt.Println("Перевірка: обидва способи дали однаковий результат")
-	} else {
-		fmt.Println("УВАГА: результати двох способів розходяться")
-	}
+func printAnalyzeUsage(w io.Writer) {
+	fmt.Fprintf(w, "Використання: %s analyze --count <N> --subject <пілот> [--seed <S>]\n\n", appName)
+	fmt.Fprintln(w, "Прапорці:")
+	fmt.Fprintln(w, "  --count int       Кількість кіл для аналізу (обов'язково, 5..100)")
+	fmt.Fprintln(w, "  --subject string  Ім'я або код пілота (обов'язково, 1..100 символів)")
+	fmt.Fprintln(w, "  --seed int        Зерно генератора для відтворюваного запуску (необов'язково)")
 }

@@ -22,13 +22,15 @@ const (
 	defaultTemplate = "report.tmpl.html"
 )
 
+// Вбудовуємо шаблон у виконуваний файл як запасний варіант, якщо окремий файл відсутній.
+//
 //go:embed report.tmpl.html
 var embeddedReportTemplate string
 
-// lapSourceFunc описує функцію отримання даних (дозволяє підміняти генератор у тестах).
+// lapSourceFunc дозволяє підміняти генератор даних у тестах (наприклад, для перевірки лічильника викликів).
 type lapSourceFunc func(count int, subject string, hasSeed bool, seed int64) ([]int, error)
 
-// appDeps групує зовнішні залежності CLI для детермінованого тестування.
+// appDeps групує залежності CLI (генератор та годинник) для відтворюваних тестів.
 type appDeps struct {
 	source lapSourceFunc
 	now    func() time.Time
@@ -54,6 +56,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return runWithDeps(args, stdout, stderr, defaultDeps())
 }
 
+// runWithDeps обирає підкоманду CLI та повертає код завершення (0, 1 або 2).
 func runWithDeps(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "Помилка: не вказано підкоманду. Використайте 'help' для перегляду довідки.")
@@ -88,6 +91,7 @@ func runWithDeps(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	}
 }
 
+// runAnalyze розбирає прапорці, перевіряє сумісність параметрів і керує режимами online/offline.
 func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -116,6 +120,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		return 2
 	}
 
+	// Запам'ятовуємо, які саме прапорці передав користувач у командному рядку.
 	provided := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) {
 		provided[f.Name] = true
@@ -127,7 +132,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		return 2
 	}
 
-	// Перевірка порожніх явно переданих шляхів.
+	// Відхиляємо порожні явно передані шляхи.
 	if provided["save"] && strings.TrimSpace(*savePath) == "" {
 		fmt.Fprintln(stderr, "Помилка: прапорець --save не може мати порожній шлях.")
 		return 2
@@ -145,7 +150,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		return 2
 	}
 
-	// Валідація несумісних прапорців для кожного режиму.
+	// Перевіряємо правила сумісності прапорців для режимів online та offline.
 	var cleanSubject string
 	if cleanMode == "online" {
 		if provided["input"] {
@@ -175,7 +180,6 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 			return 2
 		}
 	} else {
-		// Режим offline: забороняємо параметри генерації та збереження сирого JSON.
 		for _, forbidden := range []string{"count", "subject", "seed", "save"} {
 			if provided[forbidden] {
 				fmt.Fprintf(stderr, "Помилка: прапорець --%s заборонений у режимі offline.\n", forbidden)
@@ -184,7 +188,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		}
 	}
 
-	// Заборона збігу шляхів до початку будь-яких файлових операцій.
+	// Забороняємо однаковий шлях для вхідних, вихідних файлів і шаблону до запису.
 	if provided["save"] && provided["report"] && sameFilePath(*savePath, *reportPath) {
 		fmt.Fprintln(stderr, "Помилка: шляхи --save та --report не можуть збігатися.")
 		return 2
@@ -202,7 +206,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		return 2
 	}
 
-	// Отримання та предметна валідація даних залежно від режиму.
+	// Отримуємо набір даних: з генератора (online) або з JSON-файла (offline).
 	var (
 		series     analyzer.LapSeries
 		dataSource string
@@ -242,7 +246,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	// Спільний аналіз для обох режимів.
 	report := series.Analyze()
 
-	// Попередня підготовка буферів JSON та HTML у пам'яті до створення будь-якого файла.
+	// Повністю готуємо JSON та HTML у пам'яті перед створенням файлів на диску.
 	var (
 		jsonBytes []byte
 		htmlBytes []byte
@@ -272,7 +276,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		}
 	}
 
-	// Запис файлів із захистом від перезапису (JSON першим, HTML другим).
+	// Записуємо файли із забороною перезапису (JSON першим, HTML другим).
 	jsonSaved := false
 	if provided["save"] {
 		if err := analyzer.WriteNewFile(*savePath, jsonBytes); err != nil {
@@ -294,7 +298,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 		}
 	}
 
-	// Виведення консольного результату в stdout.
+	// Виводимо підсумок у stdout.
 	printReport(stdout, series, report, cleanMode, dataSource, observedAt, seedPtr)
 	if jsonSaved {
 		fmt.Fprintf(stdout, "\nJSON-набір збережено: %s\n", *savePath)
@@ -306,6 +310,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	return 0
 }
 
+// loadTemplateSource читає окремий файл шаблону або повертає вбудований шаблон за замовчуванням.
 func loadTemplateSource(path string, explicitlyProvided bool) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err == nil {

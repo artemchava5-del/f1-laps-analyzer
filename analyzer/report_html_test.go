@@ -14,7 +14,7 @@ func TestRenderHTMLReport_ContentAndEscaping(t *testing.T) {
 		t.Fatalf("не вдалося прочитати report.tmpl.html: %v", err)
 	}
 
-	maliciousDriver := `<b>Тест</b> & "дані" <script>document.title='НЕБЕЗПЕЧНО'</script> ` + strings.Repeat("Пілот", 10)
+	maliciousDriver := `<b>Тест</b> & "дані" <script>document.title='НЕБЕЗПЕЧНО'</script> ` + strings.Repeat("Пілот", 5)
 	series, err := NewLapSeries(maliciousDriver, []int{80000, 82000, 84000, 86000, 88000})
 	if err != nil {
 		t.Fatalf("помилка створення серії: %v", err)

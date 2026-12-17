@@ -1,0 +1,142 @@
+﻿<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Звіт аналізу кіл Формули-1 — {{.Driver}}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      color: #162436;
+      background: #eef3f7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px; line-height: 1.55; }
+    main {
+      max-width: 980px; margin: 0 auto; background: #ffffff;
+      padding: 32px; border-radius: 8px; border-top: 6px solid #0b5d7a;
+      box-shadow: 0 2px 10px rgba(22, 36, 54, 0.08);
+    }
+    .eyebrow { margin: 0; color: #0b5d7a; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    h1 { margin: 8px 0 12px; font-size: clamp(1.5rem, 3.5vw, 2.2rem); overflow-wrap: anywhere; }
+    h2 { margin: 30px 0 12px; font-size: 1.2rem; color: #162436; border-bottom: 2px solid #e2eaf0; padding-bottom: 6px; }
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; background: #f6f9fb; border: 1px solid #dce6ee; border-radius: 6px; padding: 14px 16px; font-size: 0.92rem; color: #33465c; }
+    .meta-item strong { color: #162436; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 22px 0; }
+    .card { background: #f2f8fa; border: 1px solid #c7dce3; border-radius: 6px; padding: 14px 16px; }
+    .card-label { font-size: 0.85rem; color: #42586e; }
+    .card-value { display: block; margin-top: 6px; font-size: 1.45rem; font-weight: 700; color: #0b5d7a; font-variant-numeric: tabular-nums; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    caption { text-align: left; padding-bottom: 10px; font-size: 0.9rem; color: #4a5f75; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #dfe7ee; text-align: left; overflow-wrap: anywhere; }
+    th { background: #162436; color: #ffffff; font-weight: 600; }
+    tbody tr:nth-child(even) { background: #fafcfd; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: 600; background: #e6eff5; color: #162436; }
+    .badge-very-fast { background: #dcfce7; color: #14532d; }
+    .badge-fast { background: #e0f2fe; color: #0c4a6e; }
+    .badge-medium { background: #fef3c7; color: #78350f; }
+    .badge-slow { background: #fee2e2; color: #7f1d1d; }
+    .empty-note { padding: 12px 14px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; color: #475569; }
+    .notes { margin-top: 26px; padding: 14px 16px; background: #f8fafc; border-left: 4px solid #0b5d7a; font-size: 0.9rem; color: #33465c; }
+    footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid #dce6ee; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.88rem; color: #52667a; }
+    button { background: #0b5d7a; color: #ffffff; border: 0; border-radius: 4px; padding: 9px 16px; font-size: 0.9rem; cursor: pointer; }
+    button:hover { background: #08475e; }
+    @media (max-width: 600px) { main { padding: 18px; } .cards { grid-template-columns: 1fr 1fr; } }
+    @media print { body { background: #ffffff; padding: 0; } main { box-shadow: none; border-top: 2px solid #000000; padding: 0; } button { display: none !important; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Варіант {{.Variant}} · {{.VariantTitle}}</p>
+      <h1>Аналіз часу кіл: {{.Driver}}</h1>
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Походження набору:</strong> {{.DataSource}}</div>
+        <div class="meta-item"><strong>Режим запуску:</strong> {{.RunMode}}</div>
+        <div class="meta-item"><strong>Seed генератора:</strong> {{.SeedLabel}}</div>
+        <div class="meta-item"><strong>Одиниця вимірювання:</strong> {{.Unit}}</div>
+        <div class="meta-item"><strong>Отримано дані:</strong> {{.ObservedAt}}</div>
+        <div class="meta-item"><strong>Сформовано звіт:</strong> {{.GeneratedAt}}</div>
+      </div>
+    </header>
+
+    <section aria-label="Основні статистичні показники" class="cards">
+      <div class="card"><span class="card-label">Кількість кіл</span><strong class="card-value">{{.Count}}</strong></div>
+      <div class="card"><span class="card-label">Сумарний час ({{.Unit}})</span><strong class="card-value">{{.Sum}}</strong></div>
+      <div class="card"><span class="card-label">Найшвидше коло ({{.Unit}})</span><strong class="card-value">{{.Min}}</strong></div>
+      <div class="card"><span class="card-label">Найповільніше коло ({{.Unit}})</span><strong class="card-value">{{.Max}}</strong></div>
+      <div class="card"><span class="card-label">Середній час ({{.Unit}})</span><strong class="card-value">{{printf "%.2f" .Average}}</strong></div>
+    </section>
+
+    <section>
+      <h2>Розподіл кіл за категоріями</h2>
+      <div class="table-wrap">
+        <table>
+          <caption>Категорії визначено за предметними межами варіанта 17 (60000–180000 мс), включно з нульовими значеннями.</caption>
+          <thead><tr><th scope="col">Категорія</th><th scope="col">Діапазон значень</th><th scope="col" class="num">Кількість кіл</th></tr></thead>
+          <tbody>
+            {{range .Categories}}
+            <tr><td><span class="badge {{.BadgeClass}}">{{.Category}}</span></td><td>{{.RangeHint}}</td><td class="num">{{.Count}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Повторювані значення часу кола</h2>
+      {{if .HasDuplicates}}
+      <div class="table-wrap">
+        <table>
+          <caption>Значення, що зустрілися більше одного разу, у порядку їх першої появи.</caption>
+          <thead><tr><th scope="col">Час кола ({{.Unit}})</th><th scope="col" class="num">Кількість повторів</th></tr></thead>
+          <tbody>
+            {{range .Duplicates}}
+            <tr><td class="num">{{.LapTime}}</td><td class="num">{{.Count}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="empty-note">Повторюваних значень часу кола в цьому наборі не виявлено.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>Вихідний набір вимірювань</h2>
+      <div class="table-wrap">
+        <table>
+          <caption>Повний перелік кіл у порядку спостереження без попереднього округлення.</caption>
+          <thead><tr><th scope="col" class="num">№ кола</th><th scope="col" class="num">Час кола ({{.Unit}})</th><th scope="col">Категорія</th></tr></thead>
+          <tbody>
+            {{range .Rows}}
+            <tr><td class="num">{{.Number}}</td><td class="num">{{.LapTime}}</td><td><span class="badge {{.BadgeClass}}">{{.Category}}</span></td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="notes">
+      <strong>Пояснення показників та правил округлення:</strong>
+      Усі статистичні показники (сума, мінімум, максимум, середнє) обчислено над точними цілими значеннями в мілісекундах ({{.Unit}}) після предметної валідації діапазону 60000–180000 мс. Середній час кола округлено до двох знаків після крапки виключно під час відображення в HTML.
+    </section>
+
+    <footer>
+      <span>Сформовано утилітою f1-laps-analyzer (Go, html/template).</span>
+      <button type="button" id="print-btn" hidden>Друк звіту</button>
+    </footer>
+  </main>
+
+  <script>
+    const btn = document.getElementById("print-btn");
+    if (btn) {
+      btn.hidden = false;
+      btn.addEventListener("click", () => window.print());
+    }
+  </script>
+</body>
+</html>

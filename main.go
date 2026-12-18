@@ -107,6 +107,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	inputPath := fs.String("input", defaultDataset, "шлях вхідного JSON-файла (типово dataset.json, лише для offline)")
 	reportPath := fs.String("report", "", "шлях нового HTML-файла звіту")
 	templatePath := fs.String("template", defaultTemplate, "шлях до HTML-шаблону")
+	verifyDuplicates := fs.Bool("verify-duplicates", false, "звірити пошук повторів вкладеними циклами з map")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -245,7 +246,13 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 
 	// Спільний аналіз для обох режимів.
 	report := series.Analyze()
-
+	if *verifyDuplicates {
+		nestedDuplicates := analyzer.FindDuplicatesNested(series.Laps())
+		if !analyzer.VerifyDuplicates(nestedDuplicates, report.Duplicates) {
+			fmt.Fprintln(stderr, "Помилка звірки повторів: результати вкладених циклів та map не збігаються.")
+			return 1
+		}
+	}
 	// Повністю готуємо JSON та HTML у пам'яті перед створенням файлів на диску.
 	var (
 		jsonBytes []byte

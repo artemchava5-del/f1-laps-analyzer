@@ -42,12 +42,12 @@ func FindDuplicatesNested(laps []int) []DuplicateItem {
 }
 
 // VerifyDuplicates звіряє час, кількість та порядок результатів двох алгоритмів
-func VerifyDuplicates(nestedResult, mapResult []DuplicateItem) bool {
-	if len(nestedResult) != len(mapResult) {
+func VerifyDuplicates(nested []DuplicateItem, fromMap []DuplicateLap) bool {
+	if len(nested) != len(fromMap) {
 		return false
 	}
-	for i := range nestedResult {
-		if nestedResult[i] != mapResult[i] {
+	for i := range nested {
+		if nested[i].Milliseconds != fromMap[i].LapTime || nested[i].Count != fromMap[i].Count {
 			return false
 		}
 	}

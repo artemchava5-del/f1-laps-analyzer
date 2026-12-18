@@ -1,4 +1,6 @@
 package analyzer
+ 
+import	"encoding/json"
 
 type DuplicateItem struct {
 	Milliseconds int `json:"milliseconds"`
@@ -52,4 +54,19 @@ func VerifyDuplicates(nested []DuplicateItem, fromMap []DuplicateLap) bool {
 		}
 	}
 	return true
+}
+type VerificationReport struct {
+	Match      bool            `json:"match"`
+	Duplicates []DuplicateItem `json:"duplicates"`
+}
+
+func MarshalVerificationReport(match bool, duplicates []DuplicateItem) ([]byte, error) {
+	if duplicates == nil {
+		duplicates = []DuplicateItem{}
+	}
+	rep := VerificationReport{
+		Match:      match,
+		Duplicates: duplicates,
+	}
+	return json.MarshalIndent(rep, "", "  ")
 }

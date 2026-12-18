@@ -108,6 +108,7 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	reportPath := fs.String("report", "", "шлях нового HTML-файла звіту")
 	templatePath := fs.String("template", defaultTemplate, "шлях до HTML-шаблону")
 	verifyDuplicates := fs.Bool("verify-duplicates", false, "звірити пошук повторів вкладеними циклами з map")
+	duplicatesOutput := fs.String("duplicates-output", "", "шлях нового JSON-файла для збереження результату звірки повторів")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -245,12 +246,22 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	}
 
 	// Спільний аналіз для обох режимів.
-	report := series.Analyze()
+report := series.Analyze()
+	var dupJSONBytes []byte
 	if *verifyDuplicates {
 		nestedDuplicates := analyzer.FindDuplicatesNested(series.Laps())
-		if !analyzer.VerifyDuplicates(nestedDuplicates, report.Duplicates) {
+		isMatch := analyzer.VerifyDuplicates(nestedDuplicates, report.Duplicates)
+		if !isMatch {
 			fmt.Fprintln(stderr, "Помилка звірки повторів: результати вкладених циклів та map не збігаються.")
 			return 1
+		}
+		if provided["duplicates-output"] {
+			var err error
+			dupJSONBytes, err = analyzer.MarshalVerificationReport(isMatch, nestedDuplicates)
+			if err != nil {
+				fmt.Fprintf(stderr, "Помилка підготовки JSON звірки повторів: %v\n", err)
+				return 1
+			}
 		}
 	}
 	// Повністю готуємо JSON та HTML у пам'яті перед створенням файлів на диску.
@@ -282,7 +293,12 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 			return 1
 		}
 	}
-
+	if provided["duplicates-output"] {
+		if err := analyzer.WriteNewFile(*duplicatesOutput, dupJSONBytes); err != nil {
+			fmt.Fprintf(stderr, "Помилка збереження JSON звірки повторів: %v\n", err)
+			return 1
+		}
+	}
 	// Записуємо файли із забороною перезапису (JSON першим, HTML другим).
 	jsonSaved := false
 	if provided["save"] {
@@ -304,7 +320,15 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 			return 1
 		}
 	}
-
+	if provided["duplicates-output"] {
+		if err := analyzer.WriteNewFile(*duplicatesOutput, dupJSONBytes); err != nil {
+			fmt.Fprintf(stderr, "Помилка збереження JSON звірки повторів: %v\n", err)
+			return 1
+		}
+	}
+	if provided["duplicates-output"] {
+		fmt.Fprintf(stdout, "JSON-звіт звірки повторів створено: %s\n", *duplicatesOutput)
+	}
 	// Виводимо підсумок у stdout.
 	printReport(stdout, series, report, cleanMode, dataSource, observedAt, seedPtr)
 	if jsonSaved {
@@ -312,6 +336,12 @@ func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	}
 	if provided["report"] {
 		fmt.Fprintf(stdout, "HTML-звіт створено: %s\n", *reportPath)
+	}
+if provided["report"] {
+		fmt.Fprintf(stdout, "HTML-звіт створено: %s\n", *reportPath)
+	}
+	if provided["duplicates-output"] {
+		fmt.Fprintf(stdout, "JSON-звіт звірки повторів створено: %s\n", *duplicatesOutput)
 	}
 
 	return 0
